@@ -1,243 +1,531 @@
 # Workflow Orchestrator
 
-A modern, lightweight workflow orchestration tool designed as an alternative to Argo Workflows.
+A complete, drop-in replacement for Argo Workflows 3.6.5 - Kubernetes-native workflow orchestration for the cloud.
 
 ## Project Status
 
 🚧 **In Planning** - This project is currently in the initial planning phase.
 
+**Goal**: Build a 100% compatible replacement for Argo Workflows 3.6.5 with complete feature parity.
+
 ## Overview
 
-Workflow Orchestrator is a container-native workflow engine that enables you to orchestrate parallel jobs and complex workflows. It provides a simple, declarative way to define multi-step workflows with dependencies, artifacts, and error handling.
+Workflow Orchestrator is a Kubernetes-native workflow engine that enables you to orchestrate parallel jobs and complex workflows as Kubernetes CRDs (Custom Resource Definitions). It provides a powerful, declarative way to define multi-step workflows with dependencies, artifacts, and enterprise-grade features.
 
 ### Key Design Goals
 
-- **Simple & Lightweight**: Easy to deploy and use, minimal dependencies
-- **Container-Native**: All workflow steps run in containers
-- **Flexible Deployment**: Run standalone, in Docker, or on Kubernetes
-- **Declarative**: Define workflows using YAML/JSON
-- **Developer-Friendly**: Rich CLI, REST API, and web UI
+- **100% Argo Workflows Compatible**: Complete drop-in replacement for Argo Workflows 3.6.5
+- **Kubernetes-Native**: Built as Custom Resource Definitions (CRDs)
+- **Production-Ready**: Enterprise-grade reliability, security, and scalability
+- **Feature Complete**: All Argo Workflows features included in 1.0
+- **Container-Native**: All workflow steps run as Kubernetes pods
 
 ## Features
 
-See [FEATURES_1.0.md](FEATURES_1.0.md) for a comprehensive list of planned features for the 1.0 release.
+See [FEATURES_1.0.md](FEATURES_1.0.md) for the comprehensive list of 1.0 features - includes **every** feature from Argo Workflows 3.6.5.
 
-### Core Capabilities (Planned)
+### Core Capabilities
+
+🎯 **Custom Resource Definitions**
+- Workflow, WorkflowTemplate, ClusterWorkflowTemplate
+- CronWorkflow (scheduled workflows)
+- WorkflowEventBinding (event-driven workflows)
 
 ✨ **Workflow Patterns**
-- Sequential and parallel execution
-- DAG-based workflows with dependency management
-- Conditional execution
-- Template reusability
+- Steps and DAG-based execution
+- Nested workflows and recursion
+- Loops (withItems, withParam, withSequence)
+- Conditional execution (when clauses)
 
-🔧 **Execution**
-- Container and script templates
-- Configurable retries and timeouts
-- Resource limits and controls
-- Workflow cancellation
+🔧 **Template Types**
+- Container and Script templates
+- Resource templates (Kubernetes resources)
+- Suspend/Resume templates
+- HTTP templates
+- Plugin templates
+- ContainerSet templates
 
-📦 **Artifacts & Parameters**
-- Pass data between workflow steps
-- Input/output parameter templating
-- Artifact compression and storage
+📦 **Artifact Management**
+- S3, GCS, Azure Blob, Artifactory
+- Git, HTTP, HDFS, OSS (Alibaba)
+- Artifact passing between steps
+- Large file support
 
-🔍 **Observability**
-- Real-time workflow status
-- Log streaming
-- Execution metrics
-- Web UI for visualization
+🔄 **Advanced Execution Control**
+- Retry with backoff strategies
+- Timeouts at all levels
+- Lifecycle hooks and exit handlers
+- Memoization and caching
+- Synchronization (mutexes and semaphores)
 
-🛠️ **Interfaces**
-- Comprehensive CLI
-- REST API
-- Basic web UI
+🔒 **Security & Access Control**
+- SSO integration (OAuth2/OIDC)
+- Kubernetes RBAC
+- Namespace-level RBAC delegation
+- Pod security policies
+- Secrets management
+
+📊 **Observability**
+- Prometheus metrics (built-in and custom)
+- OpenTelemetry support
+- Real-time log streaming
+- Workflow archiving (PostgreSQL/MySQL)
+- Resource usage tracking
+
+🖥️ **User Interfaces**
+- Full-featured Web UI (React-based)
+- Comprehensive CLI (argo)
+- REST and gRPC APIs
+- Python, Java, and Go SDKs
+
+⚡ **Performance & Scalability**
+- Handle 1000+ concurrent workflows
+- Horizontal controller scaling
+- Leader election for HA
+- Efficient large workflow handling
 
 ## Quick Start (Coming Soon)
 
 ```bash
-# Install
-curl -sSL https://github.com/nprimmer/workflow-orchestrator/releases/latest/download/install.sh | bash
-
-# Start the server
-workflow-orchestrator server
+# Install CRDs
+kubectl create namespace argo
+kubectl apply -n argo -f https://raw.githubusercontent.com/nprimmer/workflow-orchestrator/main/manifests/install.yaml
 
 # Submit a workflow
-workflow-orchestrator submit my-workflow.yaml
+argo submit -n argo --watch https://raw.githubusercontent.com/nprimmer/workflow-orchestrator/main/examples/hello-world.yaml
 
-# Watch workflow progress
-workflow-orchestrator get my-workflow --watch
+# List workflows
+argo list -n argo
 
 # View logs
-workflow-orchestrator logs my-workflow
+argo logs -n argo @latest
+
+# Access the UI
+kubectl -n argo port-forward deployment/argo-server 2746:2746
+# Then visit: https://localhost:2746
 ```
 
-## Example Workflow (Draft Syntax)
+## Example Workflow
 
 ```yaml
-apiVersion: workflow.orchestrator.io/v1
+apiVersion: argoproj.io/v1alpha1
 kind: Workflow
 metadata:
-  name: data-pipeline
+  generateName: dag-example-
 spec:
-  parameters:
-    - name: input-file
-      value: data.csv
+  entrypoint: main
+
+  arguments:
+    parameters:
+      - name: message
+        value: "Hello World"
 
   templates:
     - name: main
       dag:
         tasks:
-          - name: download
-            template: download-data
+          - name: fetch-data
+            template: fetch
+            arguments:
+              parameters:
+                - name: url
+                  value: "https://api.example.com/data"
 
           - name: process
             template: process-data
-            dependencies: [download]
+            dependencies: [fetch-data]
             arguments:
               artifacts:
                 - name: input
-                  from: "{{tasks.download.outputs.artifacts.data}}"
+                  from: "{{tasks.fetch-data.outputs.artifacts.data}}"
 
-          - name: upload
-            template: upload-results
+          - name: notify
+            template: send-notification
             dependencies: [process]
+            arguments:
+              parameters:
+                - name: result
+                  value: "{{tasks.process.outputs.parameters.result}}"
 
-    - name: download-data
+    - name: fetch
+      inputs:
+        parameters:
+          - name: url
       container:
-        image: alpine:latest
+        image: curlimages/curl:latest
         command: [sh, -c]
-        args: ["wget -O /output/data.csv {{workflow.parameters.input-file}}"]
-        outputs:
-          artifacts:
-            - name: data
-              path: /output/data.csv
+        args: ["curl -o /tmp/data.json {{inputs.parameters.url}}"]
+      outputs:
+        artifacts:
+          - name: data
+            path: /tmp/data.json
+            s3:
+              key: "{{workflow.name}}/data.json"
 
     - name: process-data
+      inputs:
+        artifacts:
+          - name: input
+            path: /data/input.json
       script:
         image: python:3.11
         command: [python]
         source: |
-          import pandas as pd
-          df = pd.read_csv('/input/data.csv')
-          # Processing logic
-          df.to_csv('/output/results.csv')
-        inputs:
-          artifacts:
-            - name: input
-              path: /input/data.csv
-        outputs:
-          artifacts:
-            - name: results
-              path: /output/results.csv
+          import json
+          with open('/data/input.json') as f:
+              data = json.load(f)
+          result = len(data.get('items', []))
+          print(f"Processed {result} items")
+          # Output parameter
+          with open('/tmp/result.txt', 'w') as f:
+              f.write(str(result))
+      outputs:
+        parameters:
+          - name: result
+            valueFrom:
+              path: /tmp/result.txt
+
+    - name: send-notification
+      inputs:
+        parameters:
+          - name: result
+      http:
+        url: https://hooks.slack.com/services/XXX/YYY/ZZZ
+        method: POST
+        body: |
+          {"text": "Workflow completed! Processed {{inputs.parameters.result}} items"}
+        headers:
+          - name: Content-Type
+            value: application/json
 ```
 
-## Architecture (Planned)
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                   CLI / Web UI / API                │
+│              Kubernetes API Server                   │
+│  (Workflow, WorkflowTemplate, CronWorkflow CRDs)    │
 └─────────────────────┬───────────────────────────────┘
                       │
-┌─────────────────────▼───────────────────────────────┐
-│              Workflow Controller                     │
-│  - Workflow submission & validation                  │
-│  - State management                                  │
-│  - Scheduling & orchestration                        │
-└─────────────────────┬───────────────────────────────┘
-                      │
-┌─────────────────────▼───────────────────────────────┐
-│              Execution Engine                        │
-│  - DAG resolution                                    │
-│  - Task execution                                    │
-│  - Container runtime interface                       │
-└─────────────────────┬───────────────────────────────┘
-                      │
-┌─────────────────────▼───────────────────────────────┐
-│         Storage Layer (State & Artifacts)            │
-│  - Workflow state (SQLite/PostgreSQL)                │
-│  - Artifacts (filesystem/S3)                         │
-│  - Logs                                              │
-└──────────────────────────────────────────────────────┘
+        ┌─────────────┴─────────────┐
+        │                           │
+┌───────▼────────┐         ┌────────▼──────────┐
+│  Workflow      │         │   Argo Server     │
+│  Controller    │         │   (API & UI)      │
+│                │         │                   │
+│ - Watch CRDs   │         │ - REST/gRPC API   │
+│ - Reconcile    │         │ - Web UI          │
+│ - Create Pods  │         │ - SSO/Auth        │
+│ - Track Status │         │ - Webhooks        │
+└───────┬────────┘         └────────┬──────────┘
+        │                           │
+        │    ┌──────────────────────┘
+        │    │
+┌───────▼────▼───────────────────────────────────────┐
+│            Kubernetes Cluster                       │
+│  ┌──────────┐  ┌──────────┐  ┌──────────┐         │
+│  │ Workflow │  │ Workflow │  │ Workflow │         │
+│  │  Pod 1   │  │  Pod 2   │  │  Pod N   │         │
+│  │          │  │          │  │          │         │
+│  │ Emissary │  │ Emissary │  │ Emissary │         │
+│  │ Executor │  │ Executor │  │ Executor │         │
+│  └──────────┘  └──────────┘  └──────────┘         │
+└─────────────────────────────────────────────────────┘
+         │              │              │
+         └──────────────┴──────────────┘
+                       │
+         ┌─────────────▼─────────────┐
+         │   External Services       │
+         │                           │
+         │ - Artifact Repos (S3/GCS) │
+         │ - Archive DB (Postgres)   │
+         │ - Metrics (Prometheus)    │
+         └───────────────────────────┘
 ```
 
-## Development
+### Components
 
-### Technology Stack
+**Workflow Controller**
+- Watches Workflow CRDs and reconciles desired state
+- Creates and monitors workflow pods
+- Manages workflow lifecycle and status
+- Handles retries, timeouts, and garbage collection
+- Leader election for high availability
 
-- **Language**: Go
-- **Database**: SQLite (default), PostgreSQL (optional)
-- **Container Runtime**: Docker API
-- **API**: REST with OpenAPI specification
-- **CLI**: Cobra framework
-- **Web UI**: Modern JavaScript framework (TBD)
+**Argo Server**
+- REST and gRPC APIs for workflow management
+- Web UI for visualization and management
+- SSO/RBAC authentication and authorization
+- Webhook event handling
+- Archive workflow queries
 
-### Project Structure (Planned)
+**Emissary Executor**
+- Sidecar process in workflow pods
+- Manages artifact upload/download
+- Captures outputs and logs
+- No Kubernetes API calls (secure and fast)
+
+## Technology Stack
+
+- **Language**: Go 1.20+
+- **Framework**: Kubernetes controller-runtime
+- **CRDs**: Custom Resource Definitions (argoproj.io/v1alpha1)
+- **Database**: PostgreSQL 9.4+ or MySQL 5.7.8+ (for archiving)
+- **Container Runtime**: Kubernetes CRI-compatible
+- **API**: REST (gRPC-gateway) + gRPC (Protocol Buffers)
+- **Web UI**: React + TypeScript
+- **CLI**: Cobra + Viper
+- **Metrics**: Prometheus + OpenTelemetry
+- **Authentication**: OAuth2/OIDC
+
+## Project Structure
 
 ```
 workflow-orchestrator/
-├── cmd/                    # CLI commands
+├── cmd/
+│   ├── controller/         # Workflow controller
+│   ├── server/             # Argo server
+│   └── cli/                # argo CLI
 ├── pkg/
-│   ├── api/               # REST API server
-│   ├── controller/        # Workflow controller
-│   ├── executor/          # Task execution engine
-│   ├── storage/           # Storage interfaces
-│   ├── workflow/          # Workflow definitions & parser
-│   └── ui/                # Web UI assets
-├── examples/              # Example workflows
-├── docs/                  # Documentation
-└── tests/                 # Integration tests
+│   ├── apis/
+│   │   └── workflow/       # CRD definitions
+│   ├── controller/         # Controller reconciliation logic
+│   ├── executor/           # Emissary executor
+│   │   ├── emissary/
+│   │   └── pns/
+│   ├── server/             # API server implementation
+│   │   ├── api/            # REST/gRPC handlers
+│   │   └── auth/           # SSO/RBAC
+│   ├── artifacts/          # Artifact repository implementations
+│   │   ├── s3/
+│   │   ├── gcs/
+│   │   ├── azure/
+│   │   └── ...
+│   ├── workflow/           # Workflow execution engine
+│   │   ├── dag/
+│   │   ├── steps/
+│   │   ├── template/
+│   │   └── sync/           # Mutex/semaphore
+│   ├── archive/            # Workflow archiving
+│   └── metrics/            # Prometheus metrics
+├── ui/                     # React web UI
+├── manifests/              # Kubernetes manifests
+│   ├── base/
+│   ├── cluster-install/
+│   ├── namespace-install/
+│   └── quick-start/
+├── sdks/
+│   ├── python/
+│   ├── java/
+│   └── go/
+├── examples/               # 100+ example workflows
+├── docs/                   # Documentation
+└── test/
+    ├── e2e/                # End-to-end tests
+    └── fixtures/           # Test workflows
 ```
+
+## Compatibility
+
+### Argo Workflows 3.6.5 Drop-In Replacement
+
+✅ **100% CRD Compatibility**
+- Same API group: `argoproj.io/v1alpha1`
+- Identical resource definitions
+- All fields supported
+
+✅ **CLI Compatibility**
+- All `argo` commands
+- Same flags and options
+- Identical output formats
+
+✅ **API Compatibility**
+- REST API endpoints
+- gRPC services
+- Same authentication methods
+
+✅ **Migration Path**
+- Existing workflows run unchanged
+- No YAML modifications needed
+- Side-by-side installation possible
 
 ## Roadmap
 
-### Phase 1: Planning (Current)
-- [x] Define feature requirements
-- [ ] Finalize architecture design
-- [ ] Create detailed technical specifications
+### Phase 1: Foundation (Weeks 1-10)
+- [x] Define complete feature requirements
+- [ ] CRD definitions (Workflow, WorkflowTemplate, etc.)
+- [ ] Basic controller reconciliation loop
+- [ ] Emissary executor implementation
+- [ ] Container template support
+- [ ] Simple workflow execution (Steps and DAG)
 
-### Phase 2: Core Development
-- [ ] Workflow parser and validator
-- [ ] Execution engine
-- [ ] State management
-- [ ] Container runtime integration
+### Phase 2: Core Features (Weeks 11-18)
+- [ ] All template types (Script, Resource, HTTP, Suspend, ContainerSet)
+- [ ] Artifact management (S3, GCS, Azure)
+- [ ] Parameter passing and templating
+- [ ] Retry and timeout logic
+- [ ] Lifecycle hooks and exit handlers
 
-### Phase 3: Interfaces
-- [ ] CLI development
-- [ ] REST API
-- [ ] Basic web UI
+### Phase 3: Advanced Execution (Weeks 19-26)
+- [ ] Synchronization (mutexes and semaphores)
+- [ ] Memoization and caching
+- [ ] Loops (withItems, withParam, withSequence)
+- [ ] Conditional execution
+- [ ] Daemon steps and sidecars
 
-### Phase 4: Polish & Release
-- [ ] Testing and bug fixes
-- [ ] Documentation
+### Phase 4: Storage & Persistence (Weeks 27-32)
+- [ ] Workflow archive (PostgreSQL/MySQL)
+- [ ] Volume management
+- [ ] All artifact repositories (Git, HTTP, OSS, HDFS, Artifactory)
+- [ ] Pod and workflow GC strategies
+
+### Phase 5: API & Server (Weeks 33-40)
+- [ ] REST and gRPC APIs
+- [ ] SSO integration (OAuth2/OIDC)
+- [ ] RBAC with namespace delegation
+- [ ] Argo Server implementation
+- [ ] Webhook events
+
+### Phase 6: Web UI (Weeks 41-48)
+- [ ] React-based UI
+- [ ] Workflow list and detail views
+- [ ] DAG visualization
+- [ ] Real-time log streaming
+- [ ] Workflow submission and management
+
+### Phase 7: CLI & SDKs (Weeks 49-52)
+- [ ] Complete `argo` CLI
+- [ ] Shell completions
+- [ ] Python SDK
+- [ ] Java SDK
+- [ ] Go SDK
+
+### Phase 8: Scheduled & Event-Driven (Weeks 53-58)
+- [ ] CronWorkflow implementation
+- [ ] WorkflowEventBinding
+- [ ] Multiple schedules support
+- [ ] Timezone handling
+
+### Phase 9: Observability (Weeks 59-64)
+- [ ] Prometheus metrics (built-in and custom)
+- [ ] OpenTelemetry integration
+- [ ] Resource usage tracking
+- [ ] Custom metric emission
+
+### Phase 10: Polish & Release (Weeks 65-70)
+- [ ] Comprehensive testing (unit, integration, e2e)
 - [ ] Performance optimization
-- [ ] 1.0 release
+- [ ] Security hardening
+- [ ] Complete documentation
+- [ ] Migration tools
+- [ ] 1.0 Release
+
+**Total Timeline**: 10-14 months to feature-complete 1.0 release
+
+## Development
+
+### Prerequisites
+
+- Go 1.20+
+- Kubernetes cluster (1.24+)
+- kubectl configured
+- Docker or Podman
+
+### Build
+
+```bash
+# Clone repository
+git clone https://github.com/nprimmer/workflow-orchestrator.git
+cd workflow-orchestrator
+
+# Build controller
+make controller
+
+# Build server
+make server
+
+# Build CLI
+make cli
+
+# Build all
+make all
+```
+
+### Testing
+
+```bash
+# Unit tests
+make test
+
+# Integration tests
+make test-integration
+
+# E2E tests
+make test-e2e
+
+# Install to cluster
+make install
+
+# Run locally (development)
+make run-controller
+make run-server
+```
 
 ## Contributing
 
-Contributions are welcome! This project is in early stages, so now is a great time to get involved.
+Contributions are welcome! This is a massive undertaking and we need help.
+
+### How to Contribute
+
+1. Check the [FEATURES_1.0.md](FEATURES_1.0.md) for unclaimed features
+2. Open an issue to discuss your approach
+3. Fork and create a feature branch
+4. Write tests
+5. Submit a pull request
+
+### Areas Needing Help
+
+- Core controller logic
+- Executor implementations
+- Artifact repository drivers
+- UI components
+- Documentation
+- Testing
+- Examples
 
 ## License
 
-TBD
+TBD (likely Apache 2.0 to match Argo Workflows)
 
-## Comparison with Argo Workflows
+## Why Build This?
 
-| Feature | Argo Workflows | Workflow Orchestrator |
-|---------|---------------|----------------------|
-| Kubernetes Native | Required | Optional |
-| Deployment Complexity | Medium-High | Low |
-| Learning Curve | Steep | Gentle |
-| Workflow Syntax | Complex | Simple |
-| Standalone Mode | No | Yes |
-| Container Runtime | Kubernetes only | Docker/Kubernetes |
-| Web UI | Advanced | Basic |
-| Community | Large | New |
+**Learning and Innovation**
+- Deep dive into Kubernetes controllers and CRDs
+- Understand complex distributed systems
+- Explore Go and cloud-native architectures
+
+**Potential Improvements**
+- Cleaner codebase with modern Go practices
+- Better performance optimizations
+- Enhanced developer experience
+- Modular architecture for easier contributions
+
+**Community Alternative**
+- Provide choice in the ecosystem
+- Drive innovation through competition
+- Foster knowledge sharing
+
+## Acknowledgments
+
+This project is inspired by and aims for compatibility with [Argo Workflows](https://github.com/argoproj/argo-workflows), an outstanding project by the Argo community. We are grateful for their innovation in the workflow orchestration space.
 
 ## Contact
 
-- GitHub Issues: For bug reports and feature requests
-- Discussions: For questions and community discussion
+- **GitHub Issues**: For bug reports and feature requests
+- **Discussions**: For questions and community discussion
+- **Email**: TBD
 
 ---
 
-*Project created on 2025-11-04*
+*Project initiated: 2025-11-04*
+*Target: Complete Argo Workflows 3.6.5 replacement by 2026*
